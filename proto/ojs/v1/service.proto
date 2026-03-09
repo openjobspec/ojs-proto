@@ -292,6 +292,30 @@ service OJSService {
   //
   // See: ojs-workflows.md
   rpc CancelWorkflow(CancelWorkflowRequest) returns (CancelWorkflowResponse);
+
+  // ─── Durable Execution (Checkpoints) ────────────────────────────────
+
+  // SaveCheckpoint saves execution state for a running job, enabling
+  // resumption from the last checkpoint if the job is retried.
+  //
+  // Extension: ojs-durable-execution.
+  //
+  // See: ojs-durable-execution.md Section 4
+  rpc SaveCheckpoint(SaveCheckpointRequest) returns (SaveCheckpointResponse);
+
+  // GetCheckpoint retrieves the most recent checkpoint for a job.
+  //
+  // Extension: ojs-durable-execution.
+  //
+  // See: ojs-durable-execution.md Section 4
+  rpc GetCheckpoint(GetCheckpointRequest) returns (GetCheckpointResponse);
+
+  // DeleteCheckpoint removes the checkpoint for a job.
+  //
+  // Extension: ojs-durable-execution.
+  //
+  // See: ojs-durable-execution.md Section 4
+  rpc DeleteCheckpoint(DeleteCheckpointRequest) returns (DeleteCheckpointResponse);
 }
 
 // ===========================================================================
@@ -516,3 +540,54 @@ message CronEntry {
   // Timestamp of the last trigger (if any).
   google.protobuf.Timestamp last_run_at = 8;
 }
+
+// ===========================================================================
+// Durable Execution (Checkpoint) Messages
+// ===========================================================================
+
+// SaveCheckpointRequest is the request message for SaveCheckpoint.
+//
+// See: ojs-durable-execution.md Section 4
+message SaveCheckpointRequest {
+  // Job ID to save the checkpoint for.
+  string job_id = 1;
+
+  // Checkpoint state as structured data.
+  google.protobuf.Struct state = 2;
+}
+
+// SaveCheckpointResponse is the response message for SaveCheckpoint.
+message SaveCheckpointResponse {
+  // Monotonically increasing sequence number for this checkpoint.
+  int64 sequence = 1;
+}
+
+// GetCheckpointRequest is the request message for GetCheckpoint.
+message GetCheckpointRequest {
+  // Job ID to retrieve the checkpoint for.
+  string job_id = 1;
+}
+
+// GetCheckpointResponse is the response message for GetCheckpoint.
+message GetCheckpointResponse {
+  // Job ID this checkpoint belongs to.
+  string job_id = 1;
+
+  // Checkpoint state.
+  google.protobuf.Struct state = 2;
+
+  // Sequence number of this checkpoint.
+  int64 sequence = 3;
+
+  // Timestamp of when this checkpoint was saved.
+  google.protobuf.Timestamp saved_at = 4;
+}
+
+// DeleteCheckpointRequest is the request message for DeleteCheckpoint.
+message DeleteCheckpointRequest {
+  // Job ID to delete the checkpoint for.
+  string job_id = 1;
+}
+
+// DeleteCheckpointResponse is the response message for DeleteCheckpoint.
+message DeleteCheckpointResponse {}
