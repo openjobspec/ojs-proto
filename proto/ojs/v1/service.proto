@@ -176,25 +176,114 @@ service OJSService {
   // Opens a server-streaming connection that pushes jobs to the worker
   // as they become available. High-throughput alternative to polling via Fetch.
   //
-  // The server respects the max_concurrent limit (backpressure). Each job
-  // delivered on the stream MUST be acknowledged via a separate Ack or Nack
-  // unary RPC. On disconnect, unacknowledged jobs are reclaimed after their
-  // visibility timeout expires.
+  // ## Flow Control
+  //
+  // The server tracks in-flight (unacknowledged) jobs per stream and MUST NOT
+  // push more jobs than the client's `max_concurrent` limit minus in-flight
+  // count. When `in_flight == max_concurrent`, the server blocks until an
+  // Ack or Nack is received via unary RPCs. Each job delivered on the stream
+  // MUST be acknowledged via a separate Ack or Nack unary RPC — the stream
+  // itself does not carry acknowledgments.
+  //
+  // ## Backpressure
+  //
+  // Server-side: when the gRPC transport flow-control window fills (client
+  // stops reading), the server MUST stop fetching from the backend. The
+  // concurrency token model (`tokens = max_concurrent - in_flight`) provides
+  // application-level backpressure on top of gRPC transport backpressure.
+  //
+  // ## Message Ordering
+  //
+  // Within a single queue, jobs are delivered in priority order (highest
+  // first), then FIFO within the same priority. Across queues, delivery
+  // follows the left-to-right priority of StreamJobsRequest.queues. No
+  // total ordering is guaranteed across queues or when multiple jobs have
+  // equal priority.
+  //
+  // ## Reconnection Behavior
+  //
+  // Streams are ephemeral. On disconnect (server-initiated or network):
+  //   - Unacknowledged jobs are NOT automatically failed; they are reclaimed
+  //     by the backend after their visibility_timeout expires.
+  //   - Clients SHOULD finish processing in-progress jobs and ACK/NACK them
+  //     via unary RPCs (which use a separate connection).
+  //   - Clients MUST reconnect with exponential backoff: start at 100ms,
+  //     double each attempt, cap at 30s, with ±25% jitter. Reset the
+  //     backoff after a stream successfully delivers at least one job.
+  //   - The same job MAY be re-delivered on a new stream if the prior
+  //     delivery was not ACKed before the visibility timeout. Handlers
+  //     MUST be idempotent.
+  //
+  // ## Error Codes
+  //
+  //   UNAVAILABLE        — Server overloaded; reconnect with backoff.
+  //   RESOURCE_EXHAUSTED — Too many concurrent streams; back off.
+  //   INVALID_ARGUMENT   — Bad request (empty queues, invalid max_concurrent).
+  //   UNAUTHENTICATED    — Missing/invalid credentials; re-authenticate.
+  //   PERMISSION_DENIED  — Not authorized for requested queues.
+  //   UNIMPLEMENTED      — Server does not support StreamJobs; use Fetch.
+  //
+  // ## Keepalive
+  //
+  // The server SHOULD send a keepalive message (Job with type
+  // "stream.keepalive" and empty args) every 30 seconds on idle streams.
+  // Clients MUST filter keepalives and SHOULD assume the stream is dead
+  // if no message is received for 90 seconds.
   //
   // Conformance level: OPTIONAL (any level).
   //
   // See: ojs-grpc-binding.md Section 10.1 (StreamJobs semantics)
+  // See: docs/STREAMING.md for implementation guide with code examples
   rpc StreamJobs(StreamJobsRequest) returns (stream Job);
 
   // Opens a server-streaming connection that delivers real-time lifecycle
   // events. Used for monitoring dashboards and observability tooling.
   //
-  // Events are delivered on a best-effort basis. The server SHOULD send a
-  // keepalive event (type "stream.keepalive") every 30 seconds on idle streams.
+  // ## Delivery Guarantees
+  //
+  // Events are delivered on a **best-effort** basis. Under extreme load,
+  // events MAY be dropped. There is no replay, offset, or cursor mechanism —
+  // events emitted during a client disconnection are lost. The same event
+  // MAY be delivered more than once during server failover.
+  //
+  // ## Flow Control and Backpressure
+  //
+  // The server buffers events when the client is slow to consume
+  // (recommended buffer: 1000 events). On overflow, the server SHOULD
+  // drop the oldest events (not newest) and track a dropped-events counter.
+  // No client acknowledgment is required — events are fire-and-forget.
+  //
+  // ## Message Ordering
+  //
+  // Events are delivered in approximately chronological order. Strict
+  // ordering is NOT guaranteed across concurrent job completions on
+  // different workers.
+  //
+  // ## Reconnection Behavior
+  //
+  // On disconnect, the client loses any buffered events. Reconnection
+  // strategy is the same as StreamJobs: exponential backoff with jitter
+  // (100ms initial, 30s cap, ±25% jitter). There is no "resume from"
+  // mechanism — the client opens a fresh stream.
+  //
+  // ## Error Codes
+  //
+  //   UNAVAILABLE      — Server overloaded; reconnect with backoff.
+  //   INVALID_ARGUMENT — Bad filter parameters; fix request.
+  //   UNAUTHENTICATED  — Missing credentials; re-authenticate.
+  //   UNIMPLEMENTED    — Server does not support StreamEvents; use webhooks.
+  //
+  // ## Keepalive
+  //
+  // The server SHOULD send a keepalive event (type "stream.keepalive")
+  // every 30 seconds on idle streams. Clients SHOULD filter keepalive
+  // events before processing and SHOULD assume the stream is dead if no
+  // message is received for 90 seconds.
   //
   // Conformance level: OPTIONAL (any level).
   //
   // See: ojs-grpc-binding.md Section 10.2 (StreamEvents semantics)
+  // See: docs/STREAMING.md for implementation guide with code examples
   rpc StreamEvents(StreamEventsRequest) returns (stream Event);
 
   // ===========================================================================
