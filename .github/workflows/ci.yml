@@ -11,6 +11,7 @@ permissions:
 
 jobs:
   lint:
+    name: Buf lint
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4
@@ -19,18 +20,46 @@ jobs:
         with:
           version: 1.50.0
 
-      - name: Buf lint
+      - name: buf lint
         run: buf lint
 
+      - name: buf format (verify no formatting changes needed)
+        run: buf format --diff --exit-code
+
   breaking:
+    name: Buf breaking change detection
     runs-on: ubuntu-latest
     if: github.event_name == 'pull_request'
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4
+        with:
+          fetch-depth: 0
 
       - uses: bufbuild/buf-setup-action@v1
         with:
           version: 1.50.0
 
-      - name: Buf breaking change detection
-        run: buf breaking --against '.git#branch=main'
+      - name: buf breaking --against main
+        run: buf breaking --against '.git#branch=main,subdir=.'
+
+  generated-up-to-date:
+    name: Generated code is up to date
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4
+
+      - uses: bufbuild/buf-setup-action@v1
+        with:
+          version: 1.50.0
+
+      - name: buf generate
+        run: buf generate
+
+      - name: Fail if generated code drifted
+        run: |
+          if ! git diff --exit-code -- generated gen 2>/dev/null; then
+            echo ""
+            echo "::error::Generated code is out of date. Run 'buf generate' locally and commit the result."
+            exit 1
+          fi
+
