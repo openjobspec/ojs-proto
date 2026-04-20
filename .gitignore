@@ -1,6 +1,9 @@
 # Generated code
 generated/
 
+# Local package-smoke artifacts
+/.artifacts/
+
 # IDE
 .idea/
 .vscode/
