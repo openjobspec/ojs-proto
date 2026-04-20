@@ -34,10 +34,16 @@ ojs-proto/
         events.proto       # Lifecycle events and event streaming
         service.proto      # OJSService gRPC definition + system messages
   buf.yaml                 # Buf module configuration
-  buf.gen.yaml             # Code generation configuration
+  buf.gen.go.yaml          # Reproducible Go generation used by CI
+  buf.gen.yaml             # Multi-language generation configuration
+  gen/
+    go/                    # Published generated Go module package
   generated/
-    go/                    # Generated Go code
     ts/                    # Generated TypeScript code
+    java/                  # Generated Java code
+    python/                # Generated Python code
+    ruby/                  # Generated Ruby code
+    rust/                  # Generated Rust code
 ```
 
 ## Proto Files
@@ -89,9 +95,46 @@ buf lint
 # Check for breaking changes
 buf breaking --against '.git#branch=main'
 
-# Generate Go and TypeScript code
+# Generate the published Go bindings
+buf generate --template buf.gen.go.yaml
+
+# Generate all configured language bindings
 buf generate
 ```
+
+### Validate v0.5.0 Before Tagging
+
+Build a clean local Go module proxy from the current worktree:
+
+```bash
+proxy_url=$(./scripts/build-local-proxy.py .artifacts/module-proxy v0.5.0)
+./scripts/test-local-proxy.sh
+```
+
+Other repositories can resolve the unpublished patch from that proxy without a
+cross-repository `replace` directive:
+
+```bash
+GOWORK=off \
+GOPROXY="$proxy_url,https://proxy.golang.org,direct" \
+GONOSUMDB=github.com/openjobspec/ojs-proto \
+go test ./...
+```
+
+The helper can package another checked-out Go module for coordinated pre-tag
+validation:
+
+```bash
+sdk_proxy_url=$(./scripts/build-local-proxy.py \
+  --module-root ../ojs-go-sdk .artifacts/sdk-proxy v0.5.0)
+```
+
+After the `v0.5.0` tag is published, consumers should run the same command
+without the `GOPROXY` and `GONOSUMDB` overrides.
+
+Go module checksums cover every packaged file. Rebuild the local proxy and
+refresh downstream `go.sum` files after any `ojs-proto` worktree change; the
+eventual tag must contain the exact source state used for final validation.
 
 ### Using Generated Code
 
