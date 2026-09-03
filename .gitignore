@@ -1,6 +1,8 @@
 # Generated code
-gen/
 generated/
+
+# Local package-smoke artifacts
+/.artifacts/
 
 # IDE
 .idea/

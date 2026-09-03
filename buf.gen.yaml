@@ -12,13 +12,13 @@ managed:
       value: true
 plugins:
   # Go code generation
-  - remote: buf.build/protocolbuffers/go
-    out: generated/go
+  - remote: buf.build/protocolbuffers/go:v1.36.12
+    out: gen/go
     opt: paths=source_relative
 
   # Go gRPC code generation
-  - remote: buf.build/grpc/go
-    out: generated/go
+  - remote: buf.build/grpc/go:v1.6.2
+    out: gen/go
     opt: paths=source_relative
 
   # TypeScript code generation (using connect-es for modern gRPC-Web)
@@ -62,4 +62,3 @@ plugins:
 
 inputs:
   - directory: proto
-

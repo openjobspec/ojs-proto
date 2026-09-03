@@ -10,6 +10,11 @@ lint:
   except:
     # Allow multi-word package components (ojs.v1 is fine).
     - PACKAGE_DIRECTORY_MATCH
+    # Streaming RPCs intentionally return the shared Job and Event envelopes.
+    - RPC_RESPONSE_STANDARD_NAME
+    # ml_resources.proto preserves the Java options published in v0.4.0.
+    - PACKAGE_SAME_JAVA_MULTIPLE_FILES
+    - PACKAGE_SAME_JAVA_PACKAGE
 breaking:
   use:
     - FILE
